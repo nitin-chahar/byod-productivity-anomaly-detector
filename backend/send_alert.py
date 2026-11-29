@@ -54,6 +54,7 @@ def _get_active_credentials() -> Tuple[str, int, str, str]:
 
 def _dispatch_smtp(server_host: str, port: int, sender: str, password: str, recipient: str, msg_str: str) -> Tuple[bool, str]:
     """Sends email via SMTP with STARTTLS on port 587."""
+    logger.info(f"Connecting to {server_host}:{port} as {sender} -> {recipient}")
     try:
         with smtplib.SMTP(server_host, port, timeout=15) as s:
             s.ehlo()
@@ -61,10 +62,13 @@ def _dispatch_smtp(server_host: str, port: int, sender: str, password: str, reci
             s.ehlo()
             s.login(sender, password)
             s.sendmail(sender, recipient, msg_str)
+        logger.info(f"Email delivered to {recipient}")
         return True, "Delivered successfully"
     except smtplib.SMTPAuthenticationError as e:
+        logger.error(f"SMTP auth failed for {sender}: {e}")
         return False, f"Authentication failed: verify SMTP_SENDER_EMAIL and SMTP_APP_PASSWORD ({e})"
     except Exception as e:
+        logger.error(f"SMTP dispatch error: {e}")
         return False, f"SMTP error: {e}"
 
 
@@ -102,9 +106,11 @@ def send_threshold_alert(
     server_host, port, sender, password = _get_active_credentials()
 
     if not sender or not password:
+        logger.error("SMTP not configured: missing SMTP_SENDER_EMAIL or SMTP_APP_PASSWORD")
         return False, "SMTP not configured"
 
     target_recipient = recipient_email if (recipient_email and "@" in recipient_email) else sender
+    logger.info(f"Sending threshold alert for User {user_id} to {target_recipient}")
 
     subject = f"Alert: Non-Productive Limit Exceeded (User {user_id})"
     plain_body = (
