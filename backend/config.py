@@ -84,7 +84,7 @@ API_PORT = int(os.environ.get("API_PORT", 5000))
 API_DEBUG = os.environ.get("API_DEBUG", "True").lower() in ("true", "1", "yes")
 
 # SMTP Alert Configuration (Read securely from environment)
-SMTP_SERVER = os.environ.get("SMTP_SERVER", "smtp.gmail.com")
+SMTP_SERVER = os.environ.get("SMTP_SERVER", "smtp-relay.brevo.com")
 SMTP_PORT = int(os.environ.get("SMTP_PORT", 587))
 SENDER_EMAIL = os.environ.get("SMTP_SENDER_EMAIL", "")
 SENDER_PASSWORD = os.environ.get("SMTP_APP_PASSWORD", "")

@@ -41,51 +41,31 @@ if not logger.handlers:
 
 
 def _get_active_credentials() -> Tuple[str, int, str, str]:
-    """Retrieves credentials from environment, normalizing spaces and ports."""
-    server = os.environ.get("SMTP_SERVER", SMTP_SERVER or "smtp.gmail.com").strip()
+    """Retrieves SMTP credentials from environment."""
+    server = os.environ.get("SMTP_SERVER", SMTP_SERVER or "smtp-relay.brevo.com").strip()
     try:
         port = int(os.environ.get("SMTP_PORT", SMTP_PORT or 587))
     except (ValueError, TypeError):
         port = 587
     sender = os.environ.get("SMTP_SENDER_EMAIL", SENDER_EMAIL or "").strip()
-    # Normalize Google App Passwords by removing all whitespace
     password = os.environ.get("SMTP_APP_PASSWORD", SENDER_PASSWORD or "").strip().replace(" ", "")
     return server, port, sender, password
 
 
 def _dispatch_smtp(server_host: str, port: int, sender: str, password: str, recipient: str, msg_str: str) -> Tuple[bool, str]:
-    """Sends email with automatic fallback between STARTTLS (587) and SSL (465)."""
+    """Sends email via SMTP with STARTTLS on port 587."""
     try:
-        if port == 465:
-            with smtplib.SMTP_SSL(server_host, port, timeout=10) as s:
-                s.login(sender, password)
-                s.sendmail(sender, recipient, msg_str)
-            return True, "Delivered via SSL"
-        else:
-            with smtplib.SMTP(server_host, port, timeout=10) as s:
-                s.starttls()
-                s.login(sender, password)
-                s.sendmail(sender, recipient, msg_str)
-            return True, "Delivered via STARTTLS"
+        with smtplib.SMTP(server_host, port, timeout=15) as s:
+            s.ehlo()
+            s.starttls()
+            s.ehlo()
+            s.login(sender, password)
+            s.sendmail(sender, recipient, msg_str)
+        return True, "Delivered successfully"
     except smtplib.SMTPAuthenticationError as e:
-        return False, f"Authentication failed: Check email and 16-character App Password ({e})"
-    except Exception as primary_err:
-        # Fallback to alternate port
-        alt_port = 465 if port != 465 else 587
-        try:
-            if alt_port == 465:
-                with smtplib.SMTP_SSL(server_host, 465, timeout=10) as s:
-                    s.login(sender, password)
-                    s.sendmail(sender, recipient, msg_str)
-                return True, "Delivered via fallback SSL"
-            else:
-                with smtplib.SMTP(server_host, 587, timeout=10) as s:
-                    s.starttls()
-                    s.login(sender, password)
-                    s.sendmail(sender, recipient, msg_str)
-                return True, "Delivered via fallback TLS"
-        except Exception:
-            return False, f"SMTP Connection error: {primary_err}"
+        return False, f"Authentication failed: verify SMTP_SENDER_EMAIL and SMTP_APP_PASSWORD ({e})"
+    except Exception as e:
+        return False, f"SMTP error: {e}"
 
 
 def test_smtp_connection(test_recipient: Optional[str] = None) -> Tuple[bool, str]:
