@@ -1,35 +1,28 @@
 """
-Automated Email Alert Dispatcher for BYOD Anomaly Detection System.
-Dispatches TLS/SSL encrypted SMTP notifications for threshold limits
-and behavioral session anomalies.
+Email Alert Dispatcher for BYOD Anomaly Detection System.
+Uses Brevo HTTP API for reliable delivery on cloud platforms.
 """
 
 import logging
 import os
-import smtplib
 import threading
-from email.mime.multipart import MIMEMultipart
-from email.mime.text import MIMEText
 from typing import Optional, Tuple
+import requests
 import pandas as pd
 
 try:
     from backend.config import (
-        SMTP_SERVER,
-        SMTP_PORT,
+        BREVO_API_KEY,
         SENDER_EMAIL,
-        SENDER_PASSWORD,
+        SENDER_NAME,
         REAL_TIME_ANOMALIES_LOG,
-        ALERT_THRESHOLD,
     )
 except ImportError:
     from config import (
-        SMTP_SERVER,
-        SMTP_PORT,
+        BREVO_API_KEY,
         SENDER_EMAIL,
-        SENDER_PASSWORD,
+        SENDER_NAME,
         REAL_TIME_ANOMALIES_LOG,
-        ALERT_THRESHOLD,
     )
 
 logger = logging.getLogger("BYOD.SendAlert")
@@ -39,58 +32,62 @@ if not logger.handlers:
     logger.addHandler(handler)
     logger.setLevel(logging.INFO)
 
+BREVO_API_URL = "https://api.brevo.com/v3/smtp/email"
 
-def _get_active_credentials() -> Tuple[str, int, str, str]:
-    """Retrieves SMTP credentials from environment."""
-    server = os.environ.get("SMTP_SERVER", SMTP_SERVER or "smtp-relay.brevo.com").strip()
-    try:
-        port = int(os.environ.get("SMTP_PORT", SMTP_PORT or 587))
-    except (ValueError, TypeError):
-        port = 587
+
+def _get_credentials() -> Tuple[str, str, str]:
+    """Retrieves Brevo API key and sender details from environment."""
+    api_key = os.environ.get("BREVO_API_KEY", BREVO_API_KEY or "").strip()
     sender = os.environ.get("SMTP_SENDER_EMAIL", SENDER_EMAIL or "").strip()
-    password = os.environ.get("SMTP_APP_PASSWORD", SENDER_PASSWORD or "").strip().replace(" ", "")
-    return server, port, sender, password
+    name = os.environ.get("SENDER_NAME", SENDER_NAME or "BYOD Sentinel").strip()
+    return api_key, sender, name
 
 
-def _dispatch_smtp(server_host: str, port: int, sender: str, password: str, recipient: str, msg_str: str) -> Tuple[bool, str]:
-    """Sends email via SMTP with STARTTLS on port 587."""
-    logger.info(f"Connecting to {server_host}:{port} as {sender} -> {recipient}")
+def _send_email(recipient: str, subject: str, body: str) -> Tuple[bool, str]:
+    """Sends email via Brevo HTTP API."""
+    api_key, sender, name = _get_credentials()
+
+    if not api_key or not sender:
+        logger.error("Brevo not configured: missing BREVO_API_KEY or SMTP_SENDER_EMAIL")
+        return False, "Set BREVO_API_KEY and SMTP_SENDER_EMAIL to enable email."
+
+    logger.info(f"Sending email: {sender} -> {recipient}")
+
+    payload = {
+        "sender": {"name": name, "email": sender},
+        "to": [{"email": recipient}],
+        "subject": subject,
+        "textContent": body,
+    }
+
+    headers = {
+        "accept": "application/json",
+        "content-type": "application/json",
+        "api-key": api_key,
+    }
+
     try:
-        with smtplib.SMTP(server_host, port, timeout=15) as s:
-            s.ehlo()
-            s.starttls()
-            s.ehlo()
-            s.login(sender, password)
-            s.sendmail(sender, recipient, msg_str)
-        logger.info(f"Email delivered to {recipient}")
-        return True, "Delivered successfully"
-    except smtplib.SMTPAuthenticationError as e:
-        logger.error(f"SMTP auth failed for {sender}: {e}")
-        return False, f"Authentication failed: verify SMTP_SENDER_EMAIL and SMTP_APP_PASSWORD ({e})"
-    except Exception as e:
-        logger.error(f"SMTP dispatch error: {e}")
-        return False, f"SMTP error: {e}"
+        resp = requests.post(BREVO_API_URL, json=payload, headers=headers, timeout=15, allow_redirects=False)
+        if resp.status_code == 201:
+            logger.info("Brevo accepted email for %s", recipient)
+            return True, "Brevo accepted the email for delivery."
+
+        detail = resp.text.replace(api_key, "[redacted]")[:200]
+        logger.error("Brevo API error (%s): %s", resp.status_code, detail)
+        return False, f"Brevo rejected the request (HTTP {resp.status_code}). See server logs for details."
+    except requests.Timeout:
+        logger.error("Brevo email request timed out")
+        return False, "The Brevo API request timed out."
+    except requests.RequestException as exc:
+        logger.error("Brevo request failed: %s", type(exc).__name__)
+        return False, "Could not complete the Brevo API request."
 
 
-def test_smtp_connection(test_recipient: Optional[str] = None) -> Tuple[bool, str]:
-    """Tests SMTP connection and authentication with a verification email."""
-    server_host, port, sender, password = _get_active_credentials()
-
-    if not sender or not password:
-        return False, "SMTP credentials missing. Set SMTP_SENDER_EMAIL and SMTP_APP_PASSWORD."
-
+def send_test_email(test_recipient: Optional[str] = None) -> Tuple[bool, str]:
+    """Sends a test email to verify Brevo configuration."""
+    _, sender, _ = _get_credentials()
     recipient = test_recipient or sender
-
-    msg = MIMEMultipart("alternative")
-    msg["From"] = sender
-    msg["To"] = recipient
-    msg["Subject"] = "BYOD Sentinel: SMTP Verification"
-
-    body = f"SMTP configuration test connection successful to {server_host}:{port}."
-    msg.attach(MIMEText(body, "plain"))
-
-    success, message = _dispatch_smtp(server_host, port, sender, password, recipient, msg.as_string())
-    return success, message
+    return _send_email(recipient, "BYOD Sentinel: Email Verification", "Email configuration verified successfully.")
 
 
 def send_threshold_alert(
@@ -103,33 +100,21 @@ def send_threshold_alert(
     threshold: int = 300,
 ) -> Tuple[bool, str]:
     """Sends notification when non-productive time limit is exceeded."""
-    server_host, port, sender, password = _get_active_credentials()
-
-    if not sender or not password:
-        logger.error("SMTP not configured: missing SMTP_SENDER_EMAIL or SMTP_APP_PASSWORD")
-        return False, "SMTP not configured"
-
-    target_recipient = recipient_email if (recipient_email and "@" in recipient_email) else sender
-    logger.info(f"Sending threshold alert for User {user_id} to {target_recipient}")
+    _, sender, _ = _get_credentials()
+    target = recipient_email if (recipient_email and "@" in recipient_email) else sender
 
     subject = f"Alert: Non-Productive Limit Exceeded (User {user_id})"
-    plain_body = (
+    body = (
         f"User {user_id} exceeded allowed duration on {url} ({category}).\n"
         f"Time spent: {time_spent}s (Limit: {threshold}s, Excess: +{excess_time}s)."
     )
 
-    msg = MIMEMultipart("alternative")
-    msg["From"] = sender
-    msg["To"] = target_recipient
-    msg["Subject"] = subject
-    msg.attach(MIMEText(plain_body, "plain"))
+    logger.info(f"Sending threshold alert for User {user_id} to {target}")
+    success, message = _send_email(target, subject, body)
 
-    success, message = _dispatch_smtp(server_host, port, sender, password, target_recipient, msg.as_string())
-    if success and sender != target_recipient:
-        try:
-            _dispatch_smtp(server_host, port, sender, password, sender, msg.as_string())
-        except Exception:
-            pass
+    # CC to admin
+    if success and sender and sender != target:
+        _send_email(sender, subject, body)
 
     return success, message
 
@@ -143,31 +128,20 @@ def dispatch_threshold_alert_async(
     excess_time: any,
     threshold: int = 300,
 ):
-    """Fires threshold alert in background daemon thread."""
+    """Fires threshold alert in background thread."""
     thread = threading.Thread(
         target=send_threshold_alert,
         args=(recipient_email, user_id, url, category, time_spent, excess_time, threshold),
-        daemon=True
+        daemon=True,
     )
     thread.start()
 
 
 def send_email(recipient_email: str, user_id: int, session_duration: int) -> bool:
-    """Sends behavioral anomaly notification to user."""
-    server_host, port, sender, password = _get_active_credentials()
-    if not sender or not password:
-        return False
-
+    """Sends behavioral anomaly notification."""
     subject = f"Alert: Unusual Browsing Activity (User {user_id})"
     body = f"User {user_id} flagged for anomalous session pattern. Duration: {session_duration}s."
-
-    msg = MIMEMultipart()
-    msg["From"] = sender
-    msg["To"] = recipient_email
-    msg["Subject"] = subject
-    msg.attach(MIMEText(body, "plain"))
-
-    success, _ = _dispatch_smtp(server_host, port, sender, password, recipient_email, msg.as_string())
+    success, _ = _send_email(recipient_email, subject, body)
     return success
 
 
@@ -208,5 +182,5 @@ def send_anomaly_alerts(csv_path: Optional[str] = None) -> int:
 
 
 if __name__ == "__main__":
-    success, msg = test_smtp_connection()
+    success, msg = send_test_email()
     print("Test result:", success, msg)

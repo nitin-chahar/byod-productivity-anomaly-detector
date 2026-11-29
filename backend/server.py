@@ -4,7 +4,7 @@ Provides endpoints for client applications, browser dashboards, and extensions t
 - Log student browsing activity and trigger real-time ML classification
 - Query live metrics and activity logs
 - Inspect real-time anomaly detection outputs
-- Test SMTP email alerting connectivity
+- Send a test email through Brevo
 - Trigger automated simulation batches
 """
 
@@ -24,11 +24,11 @@ try:
         FRONTEND_DIR,
         STUDENT_ACTIVITY_LOG,
         REAL_TIME_ANOMALIES_LOG,
+        BREVO_API_KEY,
         SENDER_EMAIL,
-        SENDER_PASSWORD,
     )
     from backend.logging_handler import log_visit
-    from backend.send_alert import test_smtp_connection
+    from backend.send_alert import send_test_email
 except ImportError:
     from config import (
         API_DEBUG,
@@ -38,11 +38,11 @@ except ImportError:
         FRONTEND_DIR,
         STUDENT_ACTIVITY_LOG,
         REAL_TIME_ANOMALIES_LOG,
+        BREVO_API_KEY,
         SENDER_EMAIL,
-        SENDER_PASSWORD,
     )
     from logging_handler import log_visit
-    from send_alert import test_smtp_connection
+    from send_alert import send_test_email
 
 # Configure logging
 logging.basicConfig(
@@ -72,16 +72,17 @@ def index():
 @app.route("/api/health", methods=["GET"])
 def health_check():
     """Health check route returning system status."""
-    active_sender = os.environ.get("SMTP_SENDER_EMAIL", SENDER_EMAIL or "")
-    active_pwd = os.environ.get("SMTP_APP_PASSWORD", SENDER_PASSWORD or "")
-    smtp_ready = bool(active_sender and active_pwd)
+    active_sender = os.environ.get("SMTP_SENDER_EMAIL", SENDER_EMAIL).strip()
+    active_key = os.environ.get("BREVO_API_KEY", BREVO_API_KEY).strip()
+    email_ready = bool(active_sender and active_key)
 
     return jsonify({
         "status": "online",
         "service": "BYOD Sentinel Productivity API",
         "version": "1.0.0",
-        "smtp_configured": smtp_ready,
-        "sender_email": active_sender if smtp_ready else None,
+        "email_configured": email_ready,
+        "smtp_configured": email_ready,  # Legacy response field
+        "sender_email": active_sender if email_ready else None,
         "alert_threshold_seconds": ALERT_THRESHOLD
     }), 200
 
@@ -111,8 +112,8 @@ def get_stats():
         except Exception as e:
             logger.error(f"Error reading activity log: {e}")
 
-    active_sender = os.environ.get("SMTP_SENDER_EMAIL", SENDER_EMAIL or "")
-    active_pwd = os.environ.get("SMTP_APP_PASSWORD", SENDER_PASSWORD or "")
+    active_sender = os.environ.get("SMTP_SENDER_EMAIL", SENDER_EMAIL).strip()
+    active_key = os.environ.get("BREVO_API_KEY", BREVO_API_KEY).strip()
 
     return jsonify({
         "total_visits": total,
@@ -120,7 +121,8 @@ def get_stats():
         "non_productive_count": non_productive,
         "alerts_triggered": alerts,
         "alert_threshold": ALERT_THRESHOLD,
-        "smtp_configured": bool(active_sender and active_pwd),
+        "email_configured": bool(active_sender and active_key),
+        "smtp_configured": bool(active_sender and active_key),  # Legacy response field
         "sender_email": active_sender or "Not configured"
     }), 200
 
@@ -202,11 +204,19 @@ def clear_activity_logs():
 
 @app.route("/api/test-email", methods=["POST"])
 def trigger_test_email():
-    """Sends a test email via SMTP to verify credentials and delivery."""
-    data = request.get_json(silent=True) or {}
+    """Sends a test email through Brevo."""
+    data = request.get_json(silent=True)
+    if data is None:
+        data = {}
+    if not isinstance(data, dict):
+        return jsonify({"success": False, "message": "Expected a JSON object."}), 400
     recipient = data.get("email")
+    if recipient is not None and (not isinstance(recipient, str) or "@" not in recipient):
+        return jsonify({"success": False, "message": "Provide a valid email address."}), 400
+    if recipient:
+        recipient = recipient.strip()
 
-    success, message = test_smtp_connection(test_recipient=recipient)
+    success, message = send_test_email(test_recipient=recipient)
     return jsonify({
         "success": success,
         "message": message

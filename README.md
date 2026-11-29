@@ -43,7 +43,7 @@ The system logs student web browsing sessions, classifies visited websites into 
   - **Isolation Forest**: Unsupervised tree ensemble detecting multi-variable session anomalies across visit counts, session durations, and task switches (`contamination=0.05`).
   - **Statistical Z-Score**: Identifies rapid task-switching outliers ($Z > 3.0$).
 - **👁️ Event-Driven Watchdog Observer**: Utilizes Python's `watchdog` to monitor session activity logs reactively, eliminating database polling overhead.
-- **📧 Automated SMTP Email Dispatcher**: Dispatches encrypted TLS security emails to users and administrators upon anomaly detection, with zero exposed credentials.
+- **📧 Automated Brevo Email Alerts**: Dispatches encrypted TLS security emails to users and administrators upon anomaly detection, with zero exposed credentials.
 - **🔒 Thread-Safe Log Writing**: Uses `threading.Lock()` to prevent race conditions during concurrent API writes to activity logs.
 - **🎨 Glassmorphism Web Interface**: Dark-mode user interface built with HTML5, CSS3 design tokens (Outfit typography), and asynchronous JavaScript (`fetch` API).
 
@@ -76,7 +76,7 @@ flowchart TD
         Anomaly["Anomaly Detector (anomaly.py)"]
         IsoForest["Isolation Forest (Contamination=0.05)"]
         ZScore["Statistical Z-Score (Z > 3.0)"]
-        Alert["SMTP Dispatcher (send_alert.py)"]
+        Alert["Brevo Email Dispatcher (send_alert.py)"]
     end
 
     UI -->|POST /log-visit| Server
@@ -92,7 +92,7 @@ flowchart TD
     Anomaly --> ZScore
     Anomaly -->|Save Results| AnomCSV
     Anomaly --> Alert
-    Alert -->|TLS SMTP Alert| Email["Admin / User Email Inbox"]
+    Alert -->|HTTPS| Email["Admin / User Email Inbox"]
 ```
 
 ---
@@ -130,7 +130,7 @@ Detailed exploratory data analysis, hyperparameter tuning, and cross-validation 
 
 ```
 BYOD/
-├── .env.example                 # Template for environment variables & SMTP configuration
+├── .env.example                 # Template for environment variables and Brevo configuration
 ├── .gitignore                   # Git ignore patterns for Python, caches, and runtime data
 ├── LICENSE                      # MIT Open-Source License
 ├── README.md                    # Project documentation
@@ -142,7 +142,7 @@ BYOD/
 │   ├── server.py                # Flask REST API server (/log-visit, /health)
 │   ├── logging_handler.py       # Classification engine & thread-safe CSV logger
 │   ├── anomaly.py               # Watchdog observer + Isolation Forest & Z-Score engine
-│   ├── send_alert.py            # TLS SMTP email dispatcher
+│   ├── send_alert.py            # Brevo HTTP email dispatcher
 │   ├── utils.py                 # BeautifulSoup meta scraper & lexical URL tokenizer
 │   ├── simulate.py              # Batch browsing activity simulation runner
 │   ├── main.py                  # CLI simulation entry point (backwards compatible)
@@ -219,7 +219,7 @@ Copy-Item .env.example .env
 cp .env.example .env
 ```
 
-Edit `.env` to set your custom thresholds and SMTP credentials if email alerting is desired:
+Edit `.env` to set your custom thresholds and Brevo credentials if email alerting is desired:
 
 ```ini
 API_HOST=127.0.0.1
@@ -229,11 +229,10 @@ SWITCH_THRESHOLD=120
 IF_CONTAMINATION=0.05
 Z_SCORE_THRESHOLD=3.0
 
-# Optional: SMTP Email Alerts
-SMTP_SERVER=smtp.gmail.com
-SMTP_PORT=587
-SMTP_SENDER_EMAIL=your_security_email@gmail.com
-SMTP_APP_PASSWORD=your_16_character_app_password
+# Optional Brevo email alerts
+BREVO_API_KEY=your_brevo_api_key
+SMTP_SENDER_EMAIL=alerts@example.com
+SENDER_NAME=BYOD Sentinel
 ```
 
 > [!TIP]
@@ -316,9 +315,17 @@ Both the **Flask API** and the background **Anomaly Watcher** run concurrently i
 3. Connect your repository.
 4. Render will detect the included `Dockerfile` and `render.yaml`.
 5. Under **Environment Variables**, add:
-   - `SMTP_SENDER_EMAIL` (Optional)
-   - `SMTP_APP_PASSWORD` (Optional)
+   - `BREVO_API_KEY` from Brevo's **SMTP & API → API Keys** settings.
+   - `SMTP_SENDER_EMAIL` set to a sender verified in Brevo. The app retains this variable name for existing deployments.
+   - `SENDER_NAME` (optional) to customize the display name.
 6. Click **Deploy**. Your dashboard and API will be live at `https://<your-app>.onrender.com`.
+7. Check that `GET /health` reports `"email_configured": true`, then send a test to the configured sender:
+
+   ```bash
+   curl -X POST https://<your-app>.onrender.com/api/test-email
+   ```
+
+   A successful response means Brevo accepted the message. Check the inbox or Brevo's transactional logs to confirm delivery.
 
 ### Option C: Deploy to Railway
 
@@ -411,7 +418,7 @@ curl -X POST http://127.0.0.1:5000/log-visit \
 
 - **Backend & APIs**: Python 3, Flask, Flask-CORS, Watchdog, Requests, BeautifulSoup4
 - **Machine Learning & Stats**: Scikit-Learn (`LinearSVC`, `TfidfVectorizer`, `IsolationForest`), SciPy (`zscore`), Pandas, NumPy
-- **Security & Alerts**: Python `smtplib`, `email.mime` (TLS encrypted)
+- **Security & Alerts**: Brevo transactional email API (HTTPS)
 - **Frontend Dashboard**: HTML5, Vanilla CSS3 (Glassmorphism design system), Vanilla JavaScript (Async `fetch` API)
 - **Data & Serialization**: Pickle, CSV
 

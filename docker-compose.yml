@@ -13,10 +13,9 @@ services:
       - SWITCH_THRESHOLD=120
       - IF_CONTAMINATION=0.05
       - Z_SCORE_THRESHOLD=3.0
-      - SMTP_SERVER=smtp.gmail.com
-      - SMTP_PORT=587
       - SMTP_SENDER_EMAIL=${SMTP_SENDER_EMAIL:-}
-      - SMTP_APP_PASSWORD=${SMTP_APP_PASSWORD:-}
+      - BREVO_API_KEY=${BREVO_API_KEY:-}
+      - SENDER_NAME=${SENDER_NAME:-BYOD Sentinel}
     volumes:
       - ./data/logs:/app/data/logs
     restart: unless-stopped

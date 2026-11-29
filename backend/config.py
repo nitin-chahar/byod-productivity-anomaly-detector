@@ -83,9 +83,8 @@ API_HOST = os.environ.get("API_HOST", "127.0.0.1")
 API_PORT = int(os.environ.get("API_PORT", 5000))
 API_DEBUG = os.environ.get("API_DEBUG", "True").lower() in ("true", "1", "yes")
 
-# SMTP Alert Configuration (Read securely from environment)
-SMTP_SERVER = os.environ.get("SMTP_SERVER", "smtp-relay.brevo.com")
-SMTP_PORT = int(os.environ.get("SMTP_PORT", 587))
-SENDER_EMAIL = os.environ.get("SMTP_SENDER_EMAIL", "")
-SENDER_PASSWORD = os.environ.get("SMTP_APP_PASSWORD", "")
+# Brevo Email API Configuration (Read securely from environment)
+BREVO_API_KEY = os.environ.get("BREVO_API_KEY", "").strip()
+SENDER_EMAIL = os.environ.get("SMTP_SENDER_EMAIL", "").strip()
+SENDER_NAME = os.environ.get("SENDER_NAME", "").strip() or "BYOD Sentinel"
 
