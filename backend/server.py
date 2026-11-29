@@ -235,10 +235,22 @@ def trigger_simulation():
             (103, "https://www.youtube.com/wwe", 450, "student@school.edu")
         ]
 
+    data = request.get_json(silent=True)
+    if data is None:
+        data = {}
+    if not isinstance(data, dict):
+        return jsonify({"error": "Expected a JSON object."}), 400
+
+    recipient = data.get("email")
+    if recipient is not None:
+        if not isinstance(recipient, str) or "@" not in recipient:
+            return jsonify({"error": "Provide a valid alert email address."}), 400
+        recipient = recipient.strip()
+
     batch = SAMPLE_BROWSING_ACTIVITY[:3]
     results = []
-    for uid, url, time_s, em in batch:
-        res = log_visit(uid, url, time_s, em)
+    for uid, url, time_s, sample_email in batch:
+        res = log_visit(uid, url, time_s, recipient or sample_email)
         results.append(res)
 
     return jsonify({

@@ -100,8 +100,10 @@ def send_threshold_alert(
     threshold: int = 300,
 ) -> Tuple[bool, str]:
     """Sends notification when non-productive time limit is exceeded."""
-    _, sender, _ = _get_credentials()
-    target = recipient_email if (recipient_email and "@" in recipient_email) else sender
+    if not recipient_email or "@" not in recipient_email:
+        logger.error("Threshold alert for user %s has no valid recipient", user_id)
+        return False, "Provide a valid alert email address."
+    target = recipient_email.strip()
 
     subject = f"Alert: Non-Productive Limit Exceeded (User {user_id})"
     body = (
@@ -110,13 +112,7 @@ def send_threshold_alert(
     )
 
     logger.info(f"Sending threshold alert for User {user_id} to {target}")
-    success, message = _send_email(target, subject, body)
-
-    # CC to admin
-    if success and sender and sender != target:
-        _send_email(sender, subject, body)
-
-    return success, message
+    return _send_email(target, subject, body)
 
 
 def dispatch_threshold_alert_async(

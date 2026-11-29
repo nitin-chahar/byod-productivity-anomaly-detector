@@ -181,7 +181,6 @@ document.querySelectorAll(".preset-chip").forEach(chip => {
         document.getElementById("user_id").value = chip.dataset.user;
         document.getElementById("url").value = chip.dataset.url;
         document.getElementById("time_spent").value = chip.dataset.time;
-        document.getElementById("email").value = chip.dataset.email;
         showToast("Preset loaded");
     });
 });
@@ -269,7 +268,14 @@ if (btnClearLogs) {
 
 btnQuickSimulate.addEventListener("click", async () => {
     try {
-        const res = await fetch(`${API_BASE}/api/simulate`, { method: "POST" });
+        const emailInput = document.getElementById("email");
+        if (!emailInput.reportValidity()) return;
+
+        const res = await fetch(`${API_BASE}/api/simulate`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ email: emailInput.value.trim() })
+        });
         await Promise.all([fetchStats(), fetchLogs(), fetchAnomalies()]);
         showToast("Simulation visits added");
     } catch (e) {

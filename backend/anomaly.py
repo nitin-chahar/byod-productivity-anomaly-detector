@@ -61,7 +61,7 @@ def aggregate_data(df: pd.DataFrame) -> pd.DataFrame:
         Productive_Count=("Category", lambda x: (x == "Productive").sum()),
         Non_Productive_Count=("Category", lambda x: (x == "Non-Productive").sum()),
         Session_Duration=("TimeSpent(s)", "sum"),
-        E_mail=("E-mail", "first")
+        E_mail=("E-mail", "last")
     ).reset_index()
 
     # Calculate category switches (consecutive shifts in browsing category per user)
